@@ -1074,21 +1074,115 @@ export const WarRoomCanvas: React.FC<WarRoomCanvasProps> = ({
           ctx.restore();
         }
 
-        // Subtle road network connecting major landmarks
+        // Connected Road, Highway & Destructible Bridge Network (Supply Flow!)
+        const thRoads = (st.roads ?? []).filter((r) => r.theaterId === tid);
         ctx.save();
-        ctx.strokeStyle = 'rgba(205, 198, 176, 0.16)';
-        ctx.lineWidth = 1.6;
-        for (let i = 0; i < activeTh.landmarks.length - 1; i++) {
-          const a = activeTh.landmarks[i];
-          const b = activeTh.landmarks[i + 1];
-          if (Math.hypot(a.lon - b.lon, a.lat - b.lat) > (activeTh.maxLon - activeTh.minLon) * 0.45) continue;
-          const pa = proj([a.lon, a.lat]);
-          const pb = proj([b.lon, b.lat]);
-          if (!pa || !pb) continue;
-          ctx.beginPath();
-          ctx.moveTo(pa[0], pa[1]);
-          ctx.lineTo(pb[0], pb[1]);
-          ctx.stroke();
+        if (thRoads.length > 0) {
+          for (const rd of thRoads) {
+            const pa = proj([rd.fromLon, rd.fromLat]);
+            const pb = proj([rd.toLon, rd.toLat]);
+            if (!pa || !pb) continue;
+            const isSupplyView = curLayer === 'supply';
+            ctx.beginPath();
+            ctx.moveTo(pa[0], pa[1]);
+            ctx.lineTo(pb[0], pb[1]);
+            if (rd.status === 'destroyed') {
+              ctx.strokeStyle = 'rgba(220, 92, 82, 0.72)';
+              ctx.setLineDash([5, 6]);
+              ctx.lineWidth = 2.0;
+            } else if (rd.kind === 'highway') {
+              ctx.strokeStyle = isSupplyView ? 'rgba(235, 163, 70, 0.75)' : 'rgba(218, 204, 174, 0.34)';
+              ctx.setLineDash([]);
+              ctx.lineWidth = isSupplyView ? 2.6 : 2.0;
+            } else if (rd.kind === 'bridge') {
+              ctx.strokeStyle = isSupplyView ? 'rgba(115, 194, 251, 0.85)' : 'rgba(165, 205, 224, 0.44)';
+              ctx.setLineDash([]);
+              ctx.lineWidth = 2.4;
+            } else {
+              ctx.strokeStyle = isSupplyView ? 'rgba(195, 185, 145, 0.45)' : 'rgba(195, 190, 170, 0.2)';
+              ctx.setLineDash([6, 5]);
+              ctx.lineWidth = 1.4;
+            }
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Draw bridge icon or red X when blown
+            if (rd.kind === 'bridge') {
+              const mx = (pa[0] + pb[0]) / 2;
+              const my = (pa[1] + pb[1]) / 2;
+              ctx.fillStyle = rd.status === 'destroyed' ? '#C84B3E' : '#1E2D38';
+              ctx.strokeStyle = rd.status === 'destroyed' ? '#FFD0CC' : '#73C2FB';
+              ctx.lineWidth = 1.1;
+              ctx.fillRect(mx - 5, my - 4, 10, 8);
+              ctx.strokeRect(mx - 5, my - 4, 10, 8);
+              if (rd.status === 'destroyed') {
+                ctx.beginPath();
+                ctx.moveTo(mx - 3, my - 2.5);
+                ctx.lineTo(mx + 3, my + 2.5);
+                ctx.moveTo(mx + 3, my - 2.5);
+                ctx.lineTo(mx - 3, my + 2.5);
+                ctx.stroke();
+              }
+            }
+          }
+        } else {
+          ctx.strokeStyle = 'rgba(205, 198, 176, 0.16)';
+          ctx.lineWidth = 1.6;
+          for (let i = 0; i < activeTh.landmarks.length - 1; i++) {
+            const a = activeTh.landmarks[i];
+            const b = activeTh.landmarks[i + 1];
+            if (Math.hypot(a.lon - b.lon, a.lat - b.lat) > (activeTh.maxLon - activeTh.minLon) * 0.45) continue;
+            const pa = proj([a.lon, a.lat]);
+            const pb = proj([b.lon, b.lat]);
+            if (!pa || !pb) continue;
+            ctx.beginPath();
+            ctx.moveTo(pa[0], pa[1]);
+            ctx.lineTo(pb[0], pb[1]);
+            ctx.stroke();
+          }
+        }
+
+        // Draw Supply Hubs & Fuel Depots (expanded convoy rings when Supply layer is active!)
+        const thHubs = (st.supplyHubs ?? []).filter((h) => h.theaterId === tid);
+        for (const hub of thHubs) {
+          const hp = proj([hub.lon, hub.lat]);
+          if (!hp) continue;
+          const isPl = hub.controller === st.playerFactionId;
+          if (curLayer === 'supply') {
+            const span = activeTh.maxLon - activeTh.minLon;
+            const reachDeg = span * (0.28 + hub.motorization * 0.14);
+            const edge = proj([hub.lon + reachDeg / Math.cos((activeTh.centerLat * Math.PI) / 180), hub.lat]);
+            if (edge) {
+              const rPx = Math.abs(edge[0] - hp[0]);
+              ctx.beginPath();
+              ctx.arc(hp[0], hp[1], rPx, 0, Math.PI * 2);
+              ctx.fillStyle = hub.disrupted
+                ? 'rgba(200, 75, 62, 0.08)'
+                : isPl
+                  ? 'rgba(75, 158, 109, 0.09)'
+                  : 'rgba(217, 138, 43, 0.07)';
+              ctx.strokeStyle = hub.disrupted
+                ? 'rgba(200, 75, 62, 0.45)'
+                : isPl
+                  ? 'rgba(135, 209, 148, 0.5)'
+                  : 'rgba(235, 163, 70, 0.4)';
+              ctx.lineWidth = 1.2;
+              ctx.setLineDash([4, 4]);
+              ctx.fill();
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
+          // Compact fuel/depot diamond badge
+          ctx.save();
+          ctx.translate(hp[0] + 12, hp[1] - 12);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = hub.disrupted ? '#C84B3E' : isPl ? '#D98A2B' : '#4B89B8';
+          ctx.fillRect(-4, -4, 8, 8);
+          ctx.strokeStyle = '#0C1211';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-4, -4, 8, 8);
+          ctx.restore();
         }
         ctx.restore();
 
@@ -1602,6 +1696,38 @@ export const WarRoomCanvas: React.FC<WarRoomCanvasProps> = ({
         ctx.restore();
       }
       effectsRef.current = keepFx;
+
+      // Subtle Live Day/Night & Weather Atmosphere Grade across active map
+      if (!isTitleOrSetup && st.activeTheaterId) {
+        const hrs = (((st.simTimeHours ?? 10) % 24) + 24) % 24;
+        if (hrs < 5.5 || hrs >= 19.5) {
+          ctx.fillStyle = 'rgba(12, 22, 42, 0.28)';
+          ctx.fillRect(0, 0, cw, ch);
+        } else if (hrs < 7.5 || hrs >= 17.5) {
+          ctx.fillStyle = 'rgba(140, 82, 34, 0.10)';
+          ctx.fillRect(0, 0, cw, ch);
+        }
+        if (st.weather === 'dust_fog') {
+          ctx.fillStyle = 'rgba(168, 134, 88, 0.11)';
+          ctx.fillRect(0, 0, cw, ch);
+        } else if (st.weather === 'rain_mud') {
+          ctx.fillStyle = 'rgba(64, 84, 102, 0.10)';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.strokeStyle = 'rgba(185, 208, 228, 0.18)';
+          ctx.lineWidth = 1;
+          const rainOff = (now * 0.45) % 48;
+          ctx.beginPath();
+          for (let rx = -48; rx < cw + 48; rx += 64) {
+            for (let ry = -48; ry < ch + 48; ry += 72) {
+              const x0 = rx + ((ry * 0.3 + rainOff) % 64);
+              const y0 = ry + rainOff;
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x0 - 5, y0 + 16);
+            }
+          }
+          ctx.stroke();
+        }
+      }
 
       rafId = requestAnimationFrame(render);
     };

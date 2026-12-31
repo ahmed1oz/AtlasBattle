@@ -11,12 +11,18 @@ export const ASSET_URLS = {
   artillery: '/src/assets/images/sprite_artillery_1798753999177.jpg',
   aridTerrain: '/src/assets/images/tex_arid_satellite_1798752691372.jpg',
   temperateTerrain: '/src/assets/images/tex_temperate_satellite_1798752692772.jpg',
-  cmdr_western: '/src/assets/images/cmdr_western_1798756010821.jpg',
-  cmdr_eastern: '/src/assets/images/cmdr_eastern_1798756010267.jpg',
-  cmdr_mideast_army: '/src/assets/images/cmdr_mideast_army_1798756011512.jpg',
-  cmdr_guerrilla: '/src/assets/images/cmdr_guerrilla_1798756012521.jpg',
-  cmdr_hybrid: '/src/assets/images/cmdr_hybrid_1798756012086.jpg',
-  cmdr_pacific: '/src/assets/images/cmdr_pacific_1798756013659.jpg',
+  cmdr_western: '/src/assets/images/cmdr_up_western_1798759742684.jpg',
+  cmdr_eastern: '/src/assets/images/cmdr_up_eastern_1798759743783.jpg',
+  cmdr_mideast_army: '/src/assets/images/cmdr_up_mideast_1798759742071.jpg',
+  cmdr_guerrilla: '/src/assets/images/cmdr_up_guerrilla_1798759742929.jpg',
+  cmdr_hybrid: '/src/assets/images/cmdr_up_hybrid_1798759742934.jpg',
+  cmdr_pacific: '/src/assets/images/cmdr_up_pacific_1798759743204.jpg',
+  off_western: '/src/assets/images/cmdr_western_1798756010821.jpg',
+  off_eastern: '/src/assets/images/cmdr_eastern_1798756010267.jpg',
+  off_mideast_army: '/src/assets/images/cmdr_mideast_army_1798756011512.jpg',
+  off_guerrilla: '/src/assets/images/cmdr_guerrilla_1798756012521.jpg',
+  off_hybrid: '/src/assets/images/cmdr_hybrid_1798756012086.jpg',
+  off_pacific: '/src/assets/images/cmdr_pacific_1798756013659.jpg',
 } as const;
 
 export type SpriteKey = 'mbt' | 'infantry' | 'jet' | 'heli' | 'technical' | 'militia' | 'artillery';
@@ -26,7 +32,13 @@ export type PortraitKey =
   | 'cmdr_mideast_army'
   | 'cmdr_guerrilla'
   | 'cmdr_hybrid'
-  | 'cmdr_pacific';
+  | 'cmdr_pacific'
+  | 'off_western'
+  | 'off_eastern'
+  | 'off_mideast_army'
+  | 'off_guerrilla'
+  | 'off_hybrid'
+  | 'off_pacific';
 
 export interface LoadedAssets {
   ready: boolean;

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, Play, Search, Trash2, FolderOpen } from 'lucide-react';
-import { FactionCategory, FactionId, SaveSlotMeta, TurnCadence } from '../game/types';
+import { FactionCategory, FactionId, HudPreset, SaveSlotMeta, TurnCadence } from '../game/types';
 import { FACTIONS, FACTION_LIST } from '../game/factions';
 import { WEAPONS } from '../game/weapons';
 import { getYearBookmark } from '../game/scenarios';
@@ -37,7 +37,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           Frontline Atlas
         </h1>
         <p className="mt-4 text-sm md:text-base text-[#B6BFB3] leading-relaxed max-w-lg">
-          Real-scale geopolitical warfare and continuous tactical combat across 30 nations and armed groups. Accurate borders, historical frontlines, realistic top-down formations, free-form movement, diplomacy, and sanctions.
+          Real-scale geopolitical warfare and continuous tactical combat across 30 nations and armed groups. Road supply lines, destructible bridges, Go-Code ambushes, weather, night ops, and living command staff loyalty.
         </p>
 
         <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -127,10 +127,12 @@ interface CampaignSetupProps {
   year: number;
   selectedFactionId: FactionId;
   cadence: TurnCadence;
+  hudPreset: HudPreset;
   difficulty: 'standard' | 'hard' | 'realism';
   onYearChange: (year: number) => void;
   onFactionChange: (fid: FactionId) => void;
   onCadenceChange: (c: TurnCadence) => void;
+  onHudPresetChange: (h: HudPreset) => void;
   onDifficultyChange: (d: 'standard' | 'hard' | 'realism') => void;
   onFocusTheater: (theaterId: string) => void;
   onStart: () => void;
@@ -141,10 +143,12 @@ export const CampaignSetup: React.FC<CampaignSetupProps> = ({
   year,
   selectedFactionId,
   cadence,
+  hudPreset,
   difficulty,
   onYearChange,
   onFactionChange,
   onCadenceChange,
+  onHudPresetChange,
   onDifficultyChange,
   onFocusTheater,
   onStart,
@@ -418,34 +422,61 @@ export const CampaignSetup: React.FC<CampaignSetupProps> = ({
 
           {/* Bottom Rules Options */}
           <div className="pt-5 mt-6 border-t border-[#2E3830] flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-5">
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#8B9689]">Turn Cadence</span>
+                <span className="text-[#8B9689] font-mono text-[10px]">PACING</span>
                 <div className="flex bg-[#0C1211] border border-[#2E3830]">
-                  {(['biweekly', 'monthly'] as TurnCadence[]).map((c) => (
+                  {([
+                    { id: 'daily_rt', label: 'Day Clock' },
+                    { id: 'weekly', label: 'Weekly' },
+                    { id: 'biweekly', label: 'Biweekly' },
+                    { id: 'monthly', label: 'Monthly' },
+                  ] as Array<{ id: TurnCadence; label: string }>).map((c) => (
                     <button
-                      key={c}
+                      key={c.id}
                       type="button"
-                      onClick={() => onCadenceChange(c)}
-                      className={`px-3 py-1 text-xs cursor-pointer ${
-                        cadence === c ? 'bg-[#263028] text-[#EBA346]' : 'text-[#8B9689] hover:text-white'
+                      onClick={() => onCadenceChange(c.id)}
+                      className={`px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer ${
+                        cadence === c.id ? 'bg-[#263028] text-[#EBA346]' : 'text-[#8B9689] hover:text-white'
                       }`}
                     >
-                      {c === 'biweekly' ? '2 Weeks' : '1 Month'}
+                      {c.label}
                     </button>
                   ))}
                 </div>
               </div>
 
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#8B9689]">Difficulty</span>
+                <span className="text-[#8B9689] font-mono text-[10px]">HUD</span>
+                <div className="flex bg-[#0C1211] border border-[#2E3830]">
+                  {([
+                    { id: 'war_room_dock', label: 'Dock' },
+                    { id: 'total_war_deck', label: 'Total War' },
+                    { id: 'tactical_tablet', label: 'Tablet' },
+                  ] as Array<{ id: HudPreset; label: string }>).map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => onHudPresetChange(h.id)}
+                      className={`px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer ${
+                        hudPreset === h.id ? 'bg-[#263028] text-[#EBA346]' : 'text-[#8B9689] hover:text-white'
+                      }`}
+                    >
+                      {h.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#8B9689] font-mono text-[10px]">DIFFICULTY</span>
                 <div className="flex bg-[#0C1211] border border-[#2E3830]">
                   {(['standard', 'hard', 'realism'] as const).map((d) => (
                     <button
                       key={d}
                       type="button"
                       onClick={() => onDifficultyChange(d)}
-                      className={`px-3 py-1 text-xs capitalize cursor-pointer ${
+                      className={`px-2.5 py-1 text-xs capitalize cursor-pointer ${
                         difficulty === d ? 'bg-[#263028] text-[#EBA346]' : 'text-[#8B9689] hover:text-white'
                       }`}
                     >

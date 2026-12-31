@@ -10,6 +10,8 @@ import {
   isUnitConcealmentTerrain,
   rollLuckyCheck,
 } from './tacticsEngine';
+import { recomputeLogisticsSupply, stepWorldClock } from './logistics';
+import { tickOfficerLoyaltyTurn } from './officers';
 
 export function getUnitLonLat(state: GameState, unit: Unit): [number, number] {
   if (unit.lon !== undefined && unit.lat !== undefined) return [unit.lon, unit.lat];
@@ -491,22 +493,31 @@ export function advanceTurnContinuous(state: GameState): {
   const fx: VisualEffect[] = [];
   let incomingEngagement: { attackerId: string; defenderId: string; theaterId: GameState['units'][number]['theaterId'] } | undefined;
 
-  // Advance calendar
-  if (state.cadence === 'biweekly') {
-    if (state.currentDay === 1) state.currentDay = 15;
-    else {
-      state.currentDay = 1;
-      state.currentMonth += 1;
-    }
+  // Advance calendar based on selected pacing mode
+  if (state.cadence === 'daily_rt') {
+    state.currentDay += 1;
+  } else if (state.cadence === 'weekly') {
+    state.currentDay += 7;
+  } else if (state.cadence === 'biweekly') {
+    state.currentDay += 14;
   } else {
     state.currentMonth += 1;
     state.currentDay = 1;
+  }
+  while (state.currentDay > 30) {
+    state.currentDay -= 30;
+    state.currentMonth += 1;
   }
   if (state.currentMonth > 12) {
     state.currentMonth = 1;
     state.currentYear += 1;
   }
   state.turn += 1;
+
+  // Step day/night + weather clock smoothly on turn advance
+  stepWorldClock(state, state.cadence === 'daily_rt' ? 6 : 8);
+  recomputeLogisticsSupply(state);
+  tickOfficerLoyaltyTurn(state);
 
   // Refresh income & units
   for (const fid in state.factions) {

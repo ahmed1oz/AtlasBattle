@@ -1,4 +1,4 @@
-import { FactionId, GameState, TerrainType, TheaterId } from './types';
+import { FactionId, GameState, TerrainType, TheaterId, TimeOfDay, WeatherState } from './types';
 import { FACTIONS } from './factions';
 import { WEAPONS } from './weapons';
 import { areAtWar } from './engine';
@@ -11,6 +11,7 @@ import {
   getFactionDoctrine,
 } from './doctrineSupport';
 import { getCommander } from './commanders';
+import { getTimeOfDay, getWeatherVisionFactor } from './logistics';
 
 export const WORLD_W = 1440;
 export const WORLD_H = 880;
@@ -19,6 +20,36 @@ export const NAV_W = WORLD_W / NAV_CELL; // 72
 export const NAV_H = WORLD_H / NAV_CELL; // 44
 
 export type ObstacleKind = 'building' | 'wall' | 'barrier' | 'mountain' | 'rubble' | 'wreck';
+export type GoCodeChannel = 'A' | 'B' | 'C';
+
+export interface GoCodeStep {
+  id: string;
+  channel: GoCodeChannel;
+  kind: 'move' | 'smoke' | 'breach' | 'ied';
+  x: number;
+  y: number;
+}
+
+export interface BattleBridge {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  status: 'intact' | 'damaged' | 'destroyed';
+}
+
+export interface HighGroundZone {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+  elevMeters: number;
+}
 
 export interface RoofProp {
   kind: 'ac' | 'tank' | 'solar' | 'skylight' | 'hatch' | 'sandbag';
@@ -159,6 +190,9 @@ export interface BattleUnit {
   muzzleFlashTimer: number;
   recoil: number;
   trackTimer: number;
+  queuedSteps: GoCodeStep[];
+  sapperTargetId: string | null;
+  sapperProgress: number; // 0..1
 }
 
 export interface BattleProjectile {
@@ -265,15 +299,25 @@ export interface StreetBattleState {
   craters: BattleCrater[];
   treads: TreadMark[];
   navBlocked: Uint8Array;
+  armorNavBlocked: Uint8Array;
   enemyKills: number;
   playerLosses: number;
   buildingsBreached: number;
   shake: number; // camera trauma 0..1
   killFeed: Array<{ id: string; text: string; color: string; age: number }>;
   outcome: 'ongoing' | 'victory' | 'defeat';
+  // Expansion: environment, destructible bridges, high ground & Go-Code planning
+  timeOfDay: TimeOfDay;
+  weather: WeatherState;
+  canalX?: number;
+  canalW?: number;
+  bridges: BattleBridge[];
+  highGrounds: HighGroundZone[];
+  goCodeCounts: Record<GoCodeChannel, number>;
+  lastGoCodeFlash: { channel: GoCodeChannel; timer: number } | null;
 }
 
-export type SupportMode = SupportActionId | 'none' | 'place_ied';
+export type SupportMode = SupportActionId | 'none' | 'place_ied' | 'go_a' | 'go_b' | 'go_c' | 'sapper';
 
 function hashSeed(str: string): number {
   let h = 2166136261;
@@ -315,9 +359,37 @@ function mapWeaponKind(cat: string, isNonState: boolean, natoSymbol?: string): B
 
 export function rebuildNavGrid(battle: StreetBattleState): void {
   const blocked = battle.navBlocked;
+  const armorBlocked = battle.armorNavBlocked;
   blocked.fill(0);
+  armorBlocked.fill(0);
+
+  // Canal water blocks both foot and armor EXCEPT across intact bridges!
+  if (battle.canalX !== undefined && battle.canalW !== undefined) {
+    const gx0 = Math.max(0, Math.floor(battle.canalX / NAV_CELL));
+    const gx1 = Math.min(NAV_W - 1, Math.floor((battle.canalX + battle.canalW) / NAV_CELL));
+    for (let gy = 0; gy < NAV_H; gy++) {
+      for (let gx = gx0; gx <= gx1; gx++) {
+        blocked[gy * NAV_W + gx] = 1;
+        armorBlocked[gy * NAV_W + gx] = 1;
+      }
+    }
+    for (const br of battle.bridges) {
+      if (br.status === 'destroyed') continue;
+      const bx0 = Math.max(0, Math.floor((br.x - 4) / NAV_CELL));
+      const bx1 = Math.min(NAV_W - 1, Math.floor((br.x + br.w + 4) / NAV_CELL));
+      const by0 = Math.max(0, Math.floor((br.y + 4) / NAV_CELL));
+      const by1 = Math.min(NAV_H - 1, Math.floor((br.y + br.h - 4) / NAV_CELL));
+      for (let gy = by0; gy <= by1; gy++) {
+        for (let gx = bx0; gx <= bx1; gx++) {
+          blocked[gy * NAV_W + gx] = 0;
+          armorBlocked[gy * NAV_W + gx] = 0;
+        }
+      }
+    }
+  }
+
   for (const ob of battle.obstacles) {
-    if (ob.kind === 'rubble' || ob.kind === 'wreck') continue; // rubble passable slowly; wrecks provide tight cover
+    if (ob.kind === 'wreck') continue;
     const pad = 4;
     const gx0 = Math.max(0, Math.floor((ob.x - pad) / NAV_CELL));
     const gx1 = Math.min(NAV_W - 1, Math.floor((ob.x + ob.w + pad) / NAV_CELL));
@@ -325,7 +397,13 @@ export function rebuildNavGrid(battle: StreetBattleState): void {
     const gy1 = Math.min(NAV_H - 1, Math.floor((ob.y + ob.h + pad) / NAV_CELL));
     for (let gy = gy0; gy <= gy1; gy++) {
       for (let gx = gx0; gx <= gx1; gx++) {
-        blocked[gy * NAV_W + gx] = 1;
+        // Rubble blocks ARMOR/VEHICLES physically while infantry can still scramble over it!
+        if (ob.kind === 'rubble') {
+          armorBlocked[gy * NAV_W + gx] = 1;
+        } else {
+          blocked[gy * NAV_W + gx] = 1;
+          armorBlocked[gy * NAV_W + gx] = 1;
+        }
       }
     }
   }
@@ -349,11 +427,11 @@ function buildNavGrid(obstacles: ObstacleRect[]): Uint8Array {
   return blocked;
 }
 
-export function pointBlocked(battle: StreetBattleState, x: number, y: number): boolean {
+export function pointBlocked(battle: StreetBattleState, x: number, y: number, isArmor = false): boolean {
   if (x < 12 || y < 12 || x > WORLD_W - 12 || y > WORLD_H - 12) return true;
   const gx = Math.max(0, Math.min(NAV_W - 1, Math.floor(x / NAV_CELL)));
   const gy = Math.max(0, Math.min(NAV_H - 1, Math.floor(y / NAV_CELL)));
-  return battle.navBlocked[gy * NAV_W + gx] === 1;
+  return (isArmor ? battle.armorNavBlocked : battle.navBlocked)[gy * NAV_W + gx] === 1;
 }
 
 function findNearestFreeCell(blocked: Uint8Array, sx: number, sy: number): [number, number] {
@@ -374,16 +452,18 @@ function findNearestFreeCell(blocked: Uint8Array, sx: number, sy: number): [numb
   return [startX, startY];
 }
 
-// A* pathfinding down streets, alleys, and breached rubble gaps
+// A* pathfinding down streets, alleys, and intact bridges (armor routes around rubble!)
 export function computeStreetPath(
   battle: StreetBattleState,
   fromX: number,
   fromY: number,
   toX: number,
-  toY: number
+  toY: number,
+  isArmor = false
 ): Array<{ x: number; y: number }> {
-  const [sx, sy] = findNearestFreeCell(battle.navBlocked, fromX, fromY);
-  const [tx, ty] = findNearestFreeCell(battle.navBlocked, toX, toY);
+  const grid = isArmor ? battle.armorNavBlocked : battle.navBlocked;
+  const [sx, sy] = findNearestFreeCell(grid, fromX, fromY);
+  const [tx, ty] = findNearestFreeCell(grid, toX, toY);
   if (sx === tx && sy === ty) return [{ x: tx * NAV_CELL + 10, y: ty * NAV_CELL + 10 }];
 
   const total = NAV_W * NAV_H;
@@ -428,9 +508,9 @@ export function computeStreetPath(
       const ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= NAV_W || ny >= NAV_H) continue;
       const nIdx = ny * NAV_W + nx;
-      if (closed[nIdx] || battle.navBlocked[nIdx]) continue;
+      if (closed[nIdx] || grid[nIdx]) continue;
       if (dx !== 0 && dy !== 0) {
-        if (battle.navBlocked[cy * NAV_W + nx] || battle.navBlocked[ny * NAV_W + cx]) continue;
+        if (grid[cy * NAV_W + nx] || grid[ny * NAV_W + cx]) continue;
       }
       const tent = gScore[cur] + cost;
       if (tent < gScore[nIdx]) {
@@ -641,6 +721,23 @@ function damageObstaclesInBlast(
       }
     }
   }
+  // Damage destructible bridges inside blast!
+  for (const br of battle.bridges) {
+    if (br.status === 'destroyed') continue;
+    const cx = Math.max(br.x, Math.min(x, br.x + br.w));
+    const cy = Math.max(br.y, Math.min(y, br.y + br.h));
+    if (Math.hypot(x - cx, y - cy) <= radius + 16) {
+      br.hp -= dmg * 1.1;
+      br.status = br.hp <= 0 ? 'destroyed' : br.hp < br.maxHp * 0.65 ? 'damaged' : 'intact';
+      if (br.hp <= 0) {
+        br.hp = 0;
+        navDirty = true;
+        pushFloatingText(battle, br.x + br.w / 2, br.y + br.h / 2, 'BRIDGE DOWN!', '#FF8A5C');
+        pushKillFeed(battle, `${br.label} collapsed — armor blocked!`, '#FF8A5C');
+      }
+    }
+  }
+
   if (navDirty) {
     rebuildNavGrid(battle);
   }
@@ -1098,6 +1195,9 @@ export function createStreetBattle(
       muzzleFlashTimer: 0,
       recoil: 0,
       trackTimer: 0,
+      queuedSteps: [],
+      sapperTargetId: null,
+      sapperProgress: 0,
     });
   };
 
@@ -1326,7 +1426,33 @@ export function createStreetBattle(
   const enemyStartCount = units.filter((u) => u.side === 'enemy').length;
   const pCmdr = getCommander(playerFactionId);
 
-  return {
+  // Add tactical canal + 3 destructible bridges across the right-center approach for city maps!
+  const isCityMap = terrain !== 'mountain';
+  const canalX = isCityMap ? 902 : undefined;
+  const canalW = isCityMap ? 68 : undefined;
+  const bridges: BattleBridge[] = isCityMap
+    ? [
+        { id: 'br_north', label: 'NORTH BRIDGE', x: 896, y: 178, w: 80, h: 66, hp: 160, maxHp: 160, status: 'intact' },
+        { id: 'br_main', label: 'CENTRAL BRIDGE', x: 896, y: 402, w: 80, h: 78, hp: 180, maxHp: 180, status: 'intact' },
+        { id: 'br_south', label: 'SOUTH BRIDGE', x: 896, y: 644, w: 80, h: 66, hp: 160, maxHp: 160, status: 'intact' },
+      ]
+    : [];
+
+  const highGrounds: HighGroundZone[] =
+    terrain === 'mountain'
+      ? [
+          { id: 'hg_1', label: 'OVERLOOK +34m', x: 520, y: 270, radius: 95, elevMeters: 34 },
+          { id: 'hg_2', label: 'RIDGE +42m', x: 930, y: 580, radius: 105, elevMeters: 42 },
+        ]
+      : [
+          { id: 'hg_1', label: 'ROOFTOP +22m', x: 455, y: 325, radius: 74, elevMeters: 22 },
+          { id: 'hg_2', label: 'WATER TOWER +28m', x: 1075, y: 560, radius: 76, elevMeters: 28 },
+        ];
+
+  const tod = getTimeOfDay(state.simTimeHours ?? 10);
+  const weather: WeatherState = state.weather ?? 'clear';
+
+  const battle: StreetBattleState = {
     areaName,
     theaterId,
     terrain,
@@ -1375,13 +1501,24 @@ export function createStreetBattle(
     craters: [],
     treads: [],
     navBlocked,
+    armorNavBlocked: new Uint8Array(NAV_W * NAV_H),
     enemyKills: 0,
     playerLosses: 0,
     buildingsBreached: 0,
     shake: 0,
     killFeed: [],
     outcome: 'ongoing',
+    timeOfDay: tod,
+    weather,
+    canalX,
+    canalW,
+    bridges,
+    highGrounds,
+    goCodeCounts: { A: 0, B: 0, C: 0 },
+    lastGoCodeFlash: null,
   };
+  rebuildNavGrid(battle);
+  return battle;
 }
 
 // ---------- Guerrilla Asymmetric Warfare Actions ----------
@@ -1875,6 +2012,9 @@ export function callBattleSupport(
     muzzleFlashTimer: 0,
     recoil: 0,
     trackTimer: 0,
+    queuedSteps: [],
+    sapperTargetId: null,
+    sapperProgress: 0,
   });
   if (isTunnel) {
     battle.fx.push({
@@ -1908,6 +2048,11 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
     if (battle.lastQuip.timer <= 0) battle.lastQuip = null;
   }
 
+  if (battle.lastGoCodeFlash) {
+    battle.lastGoCodeFlash = { ...battle.lastGoCodeFlash, timer: battle.lastGoCodeFlash.timer - rawDt };
+    if (battle.lastGoCodeFlash.timer <= 0) battle.lastGoCodeFlash = null;
+  }
+
   if (battle.paused || battle.outcome !== 'ongoing') return;
   const dt = Math.min(0.05, rawDt) * battle.speed;
   const inPrep = battle.phase === 'prep';
@@ -1931,14 +2076,18 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
     return t.alpha > 0.03;
   });
 
-  // Compute spotting & tactical LOS for every enemy unit
+  // Compute spotting & tactical LOS with live Day/Night, Weather, NVG & High-Ground modifiers!
   const friendlies = battle.units.filter((u) => u.side === 'player' && u.hp > 0);
   for (const e of battle.units) {
     if (e.side !== 'enemy' || e.hp <= 0) continue;
     let visible = false;
     for (const f of friendlies) {
+      const hasNvg = !f.isNonState;
+      const envFactor = getWeatherVisionFactor(battle.weather, battle.timeOfDay, hasNvg);
+      const onHighGround = battle.highGrounds.some((hg) => Math.hypot(f.x - hg.x, f.y - hg.y) <= hg.radius);
+      const effVision = f.visionRange * envFactor * (onHighGround ? 1.24 : 1.0);
       const d = Math.hypot(e.x - f.x, e.y - f.y);
-      if (d <= f.visionRange && (f.kind === 'jet' || f.kind === 'heli' || hasLineOfSight(battle, f.x, f.y, e.x, e.y))) {
+      if (d <= effVision && (f.kind === 'jet' || f.kind === 'heli' || hasLineOfSight(battle, f.x, f.y, e.x, e.y))) {
         visible = true;
         break;
       }
@@ -1997,8 +2146,11 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
       const dx = wp.x - u.x;
       const dy = wp.y - u.y;
       const d = Math.hypot(dx, dy);
-      const speedMod = u.suppression >= 55 ? 0.52 : 1;
+      const speedMod =
+        (u.suppression >= 55 ? 0.52 : 1) *
+        (battle.weather === 'rain_mud' && u.armored ? 0.78 : 1);
       const step = u.speed * speedMod * dt;
+      const isVeh = u.armored || u.kind === 'tank' || u.kind === 'ifv' || u.kind === 'rocket_truck' || u.kind === 'technical';
       if (d <= step + 5) {
         u.x = wp.x;
         u.y = wp.y;
@@ -2006,7 +2158,7 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
       } else {
         const nx = u.x + (dx / d) * step;
         const ny = u.y + (dy / d) * step;
-        if (u.kind === 'jet' || u.kind === 'heli' || !pointBlocked(battle, nx, ny)) {
+        if (u.kind === 'jet' || u.kind === 'heli' || !pointBlocked(battle, nx, ny, isVeh)) {
           u.x = nx;
           u.y = ny;
           u.heading = Math.atan2(dy, dx);
@@ -2019,9 +2171,9 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
             }
           }
         } else {
-          // Re-path around newly blocked obstacle
+          // Re-path around newly blocked rubble or blown bridge!
           const end = u.path[u.path.length - 1];
-          u.path = computeStreetPath(battle, u.x, u.y, end.x, end.y);
+          u.path = computeStreetPath(battle, u.x, u.y, end.x, end.y, isVeh);
         }
       }
     } else if (u.desiredHeading !== null) {
@@ -2379,3 +2531,154 @@ export function stepStreetBattle(battle: StreetBattleState, rawDt: number): void
     pushBattleQuip(battle, 'player', 'retreat');
   }
 }
+
+// ---------- Door Kickers 2 Synchronized Go-Code Timing ----------
+
+function recountGoCodes(battle: StreetBattleState): void {
+  const counts: Record<GoCodeChannel, number> = { A: 0, B: 0, C: 0 };
+  for (const u of battle.units) {
+    if (u.side !== 'player' || u.hp <= 0) continue;
+    for (const s of u.queuedSteps) {
+      counts[s.channel] += 1;
+    }
+  }
+  battle.goCodeCounts = counts;
+}
+
+export function queueGoCodeOrder(
+  battle: StreetBattleState,
+  channel: GoCodeChannel,
+  x: number,
+  y: number,
+  kind: GoCodeStep['kind'] = 'move'
+): boolean {
+  const sel = battle.units.filter((u) => battle.selectedUnitIds.includes(u.id) && u.hp > 0 && u.side === 'player');
+  if (sel.length === 0) return false;
+  sel.forEach((u, idx) => {
+    const ox = ((idx % 3) - 1) * 20;
+    const oy = Math.floor(idx / 3) * 20;
+    u.queuedSteps.push({
+      id: `gc_${Date.now()}_${Math.random()}`,
+      channel,
+      kind,
+      x: Math.max(24, Math.min(WORLD_W - 24, x + ox)),
+      y: Math.max(24, Math.min(WORLD_H - 24, y + oy)),
+    });
+  });
+  recountGoCodes(battle);
+  tacticalAudio.playClick();
+  pushFloatingText(battle, x, y, `GO-${channel} SET`, channel === 'A' ? '#4FA3E0' : channel === 'B' ? '#EBA346' : '#87D194');
+  pushKillFeed(battle, `Queued ${sel.length} unit(s) on GO-${channel}`, channel === 'A' ? '#4FA3E0' : channel === 'B' ? '#EBA346' : '#87D194');
+  return true;
+}
+
+export function triggerGoCode(battle: StreetBattleState, channel: GoCodeChannel): number {
+  let triggered = 0;
+  for (const u of battle.units) {
+    if (u.side !== 'player' || u.hp <= 0) continue;
+    const steps = u.queuedSteps.filter((s) => s.channel === channel);
+    if (steps.length === 0) continue;
+    u.queuedSteps = u.queuedSteps.filter((s) => s.channel !== channel);
+    const isVeh = u.armored || u.kind === 'tank' || u.kind === 'ifv' || u.kind === 'rocket_truck' || u.kind === 'technical';
+    steps.forEach((step) => {
+      triggered += 1;
+      u.garrisonedInId = null;
+      if (step.kind === 'smoke') {
+        battle.smokes.push({ id: `gc_smk_${Math.random()}`, x: step.x, y: step.y, radius: 62, life: 0, maxLife: 11 });
+      } else if (step.kind === 'breach') {
+        damageObstaclesInBlast(battle, step.x, step.y, 44, 180);
+      } else {
+        u.path = computeStreetPath(battle, u.x, u.y, step.x, step.y, isVeh);
+      }
+    });
+  }
+  if (triggered > 0) {
+    if (battle.phase === 'prep') startAmbushCombat(battle);
+    if (battle.ambushHold) battle.ambushHold = false;
+    battle.lastGoCodeFlash = { channel, timer: 1.2 };
+    battle.shake = Math.min(1, battle.shake + 0.2);
+    tacticalAudio.playRadioSquelch();
+    pushKillFeed(battle, `GO-${channel} EXECUTED — ${triggered} synchronized order(s)!`, '#EBA346');
+    recountGoCodes(battle);
+  }
+  return triggered;
+}
+
+// ---------- Combat Sappers / Engineers (Clear Rubble, Breach Walls, Wire Bridges) ----------
+
+export function executeSapperActionAt(battle: StreetBattleState, x: number, y: number): boolean {
+  // 1. Check destructible bridge demolition
+  const br = battle.bridges.find(
+    (b) => b.status !== 'destroyed' && x >= b.x - 16 && x <= b.x + b.w + 16 && y >= b.y - 16 && y <= b.y + b.h + 16
+  );
+  if (br) {
+    br.hp = 0;
+    br.status = 'destroyed';
+    rebuildNavGrid(battle);
+    battle.shake = Math.min(1, battle.shake + 0.8);
+    tacticalAudio.playExplosion();
+    battle.fx.push({
+      id: `br_ex_${Math.random()}`,
+      kind: 'explosion',
+      x: br.x + br.w / 2,
+      y: br.y + br.h / 2,
+      vx: 0,
+      vy: 0,
+      radius: 78,
+      age: 0,
+      maxAge: 0.65,
+      color: '#FF9838',
+    });
+    pushFloatingText(battle, br.x + br.w / 2, br.y + br.h / 2, 'BRIDGE BLOWN!', '#FF8A5C');
+    pushKillFeed(battle, `Sappers dropped ${br.label} — enemy armor cut off!`, '#FF8A5C');
+    return true;
+  }
+
+  // 2. Check rubble clearance (opens lane for tanks & vehicles!)
+  const rubIdx = battle.obstacles.findIndex(
+    (ob) => ob.kind === 'rubble' && x >= ob.x - 18 && x <= ob.x + ob.w + 18 && y >= ob.y - 18 && y <= ob.y + ob.h + 18
+  );
+  if (rubIdx !== -1) {
+    const ob = battle.obstacles[rubIdx];
+    battle.obstacles.splice(rubIdx, 1);
+    rebuildNavGrid(battle);
+    tacticalAudio.playClick();
+    pushFloatingText(battle, ob.x + ob.w / 2, ob.y + ob.h / 2, 'LANE CLEARED!', '#87D194');
+    pushKillFeed(battle, 'Sappers cleared rubble — armor lane open!', '#87D194');
+    return true;
+  }
+
+  // 3. Otherwise breach wall/building with shaped charge!
+  const wall = battle.obstacles.find(
+    (ob) =>
+      ob.destructible &&
+      (ob.kind === 'wall' || ob.kind === 'building' || ob.kind === 'barrier') &&
+      x >= ob.x - 14 &&
+      x <= ob.x + ob.w + 14 &&
+      y >= ob.y - 14 &&
+      y <= ob.y + ob.h + 14
+  );
+  if (wall) {
+    const cx = wall.x + wall.w / 2;
+    const cy = wall.y + wall.h / 2;
+    damageObstaclesInBlast(battle, cx, cy, 42, 220);
+    tacticalAudio.playExplosion();
+    battle.shake = Math.min(1, battle.shake + 0.42);
+    battle.fx.push({
+      id: `sp_ex_${Math.random()}`,
+      kind: 'explosion',
+      x: cx,
+      y: cy,
+      vx: 0,
+      vy: 0,
+      radius: 44,
+      age: 0,
+      maxAge: 0.45,
+      color: '#FFAE5C',
+    });
+    return true;
+  }
+
+  return false;
+}
+

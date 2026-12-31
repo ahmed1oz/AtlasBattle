@@ -393,7 +393,98 @@ export interface YearBookmark {
 }
 
 export type AppScreen = 'TITLE' | 'SETUP' | 'PLAYING' | 'GAME_OVER';
-export type TurnCadence = 'biweekly' | 'monthly';
+export type TurnCadence = 'daily_rt' | 'weekly' | 'biweekly' | 'monthly';
+export type HudPreset = 'war_room_dock' | 'total_war_deck' | 'tactical_tablet';
+export type WeatherState = 'clear' | 'rain_mud' | 'dust_fog';
+export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+
+export interface RoadEdge {
+  id: string;
+  theaterId: TheaterId;
+  fromName: string;
+  toName: string;
+  fromLon: number;
+  fromLat: number;
+  toLon: number;
+  toLat: number;
+  kind: 'highway' | 'secondary' | 'bridge';
+  status: 'intact' | 'damaged' | 'destroyed';
+  integrity: number; // 0..100
+}
+
+export interface SupplyHub {
+  id: string;
+  theaterId: TheaterId;
+  name: string;
+  lon: number;
+  lat: number;
+  controller: FactionId;
+  kind: 'depot' | 'fuel_depot' | 'rail_hub' | 'tunnel_cache';
+  motorization: number; // 0..3 (extends convoy radius)
+  stockpile: number; // 0..100
+  disrupted: boolean;
+}
+
+export type CouncilSeat =
+  | 'commander'
+  | 'chief_of_staff'
+  | 'logistics_chief'
+  | 'intel_director'
+  | 'field_marshal'
+  | 'none';
+
+export type OfficerMood = 'resolute' | 'strained' | 'disloyal' | 'fury';
+
+export type GuanxiKind = 'comrade' | 'mentor' | 'rival' | 'grudge';
+
+export interface Officer {
+  id: string;
+  factionId: FactionId;
+  trueFactionId: FactionId; // differs when sleeper agent / double-agent
+  name: string;
+  rank: string;
+  archetype: 'vanguard' | 'strategist' | 'logistician' | 'spymaster' | 'guerrilla';
+  portraitUrl: string;
+  level: number;
+  xp: number;
+  loyalty: number; // 0..100 Satisfaction
+  salary: number; // M per turn
+  ambition: number; // 0..100
+  trait: string;
+  traitBonus: string;
+  councilSeat: CouncilSeat;
+  mood: OfficerMood;
+  battlesWon: number;
+  battlesLost: number;
+  suspicion: number; // 0..100 (enemy counter-intel heat for spies)
+  isSleeper: boolean;
+  coverFactionId?: FactionId;
+}
+
+export interface GuanxiEdge {
+  id: string;
+  aId: string;
+  bId: string;
+  kind: GuanxiKind;
+  strength: number; // -100..+100
+  note: string;
+}
+
+export type EspionageAction =
+  | 'steal_intel'
+  | 'sabotage_depot'
+  | 'sow_disloyalty'
+  | 'flip_officer';
+
+export interface EspionageReport {
+  id: string;
+  turn: number;
+  officerName: string;
+  targetFactionId: FactionId;
+  action: EspionageAction;
+  success: boolean;
+  summary: string;
+}
 
 export interface GameState {
   version: number;
@@ -401,7 +492,7 @@ export interface GameState {
   startYear: number;
   currentYear: number;
   currentMonth: number; // 1..12
-  currentDay: number; // 1 or 15
+  currentDay: number; // 1..30
   turn: number;
   cadence: TurnCadence;
   playerFactionId: FactionId;
@@ -425,6 +516,16 @@ export interface GameState {
   selectedHexId: string | null;
   activeTheaterId: TheaterId | null;
   difficulty: 'standard' | 'hard' | 'realism';
+  // Expansion fields (optional for backwards compatibility with older localStorage saves)
+  simTimeHours?: number; // 0..24 continuous clock driving day/night
+  weather?: WeatherState;
+  weatherHoursLeft?: number;
+  roads?: RoadEdge[];
+  supplyHubs?: SupplyHub[];
+  districtStability?: Record<string, number>; // `${theaterId}:${name}` -> 0..100
+  officers?: Officer[];
+  guanxiEdges?: GuanxiEdge[];
+  espionageReports?: EspionageReport[];
 }
 
 export interface SaveSlotMeta {

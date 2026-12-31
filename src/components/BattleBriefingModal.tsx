@@ -6,6 +6,8 @@ import { WEAPONS } from '../game/weapons';
 import { getCommander } from '../game/commanders';
 import { getFactionDoctrine } from '../game/doctrineSupport';
 import { BattleEngagementInfo, previewUnitParticipants } from '../game/streetBattleEngine';
+import { formatClockTime, getTimeOfDay, getTimeOfDayLabel, getWeatherLabel } from '../game/logistics';
+import { getCouncilBonuses } from '../game/officers';
 
 interface BattleBriefingModalProps {
   gameState: GameState;
@@ -29,6 +31,14 @@ export const BattleBriefingModal: React.FC<BattleBriefingModalProps> = ({
   const doc = getFactionDoctrine(engagement.playerFactionId);
   const isGuerrilla = doc === 'resistance_guerrilla' || doc === 'hybrid_proxy';
 
+  const simHours = gameState.simTimeHours ?? 10;
+  const tod = getTimeOfDay(simHours);
+  const weather = gameState.weather ?? 'clear';
+  const council = getCouncilBonuses(gameState, engagement.playerFactionId);
+  const pOfficer = (gameState.officers ?? []).find(
+    (o) => o.factionId === engagement.playerFactionId && o.councilSeat === 'commander'
+  );
+
   const pUnits = gameState.units.filter((u) => engagement.playerUnitIds.includes(u.id));
   const eUnits = gameState.units.filter((u) => engagement.enemyUnitIds.includes(u.id));
 
@@ -47,6 +57,7 @@ export const BattleBriefingModal: React.FC<BattleBriefingModalProps> = ({
 
   const pTotal = pDetails.reduce((acc, x) => acc + x.total, 0);
   const eTotal = eDetails.reduce((acc, x) => acc + x.total, 0);
+  const avgSupply = pUnits.length > 0 ? Math.round(pUnits.reduce((a, u) => a + u.supply, 0) / pUnits.length) : 80;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/72 flex items-center justify-center p-4 backdrop-blur-[2px]">
@@ -55,11 +66,15 @@ export const BattleBriefingModal: React.FC<BattleBriefingModalProps> = ({
         <div className="px-5 py-3 bg-[#161F1A] border-b border-[#2E3830] flex items-center justify-between gap-3">
           <div>
             <div className="font-mono text-[10px] tracking-widest text-[#EBA346]">
-              {engagement.initiatedBy === 'enemy' ? 'INCOMING ENEMY ASSAULT' : 'TACTICAL ENGAGEMENT'} · {engagement.terrain.toUpperCase()}
+              {engagement.initiatedBy === 'enemy' ? 'INCOMING ENEMY ASSAULT' : 'TACTICAL ENGAGEMENT'} · {engagement.terrain.toUpperCase()} · {formatClockTime(simHours)} {getTimeOfDayLabel(tod)} · {getWeatherLabel(weather)}
             </div>
             <h2 className="font-display text-2xl font-bold text-[#E8EDE5] leading-tight">
               {engagement.areaName}
             </h2>
+            <div className="font-mono text-[9.5px] text-[#9BA599] mt-0.5">
+              SUPPLY {avgSupply}% · COUNCIL HIT +{council.hitBonus}% · MORALE +{council.moraleBonus}%
+              {pOfficer && ` · ${pOfficer.mood.toUpperCase()} (${pOfficer.loyalty}% LOYAL)`}
+            </div>
           </div>
           {onCancel && (
             <button
