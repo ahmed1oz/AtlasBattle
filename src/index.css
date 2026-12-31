@@ -1,0 +1,125 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-ocean: #0c1211;
+  --color-ocean-deep: #080d0c;
+  --color-land-low: #1d241e;
+  --color-land-mid: #272f24;
+  --color-land-high: #353b2b;
+  --color-panel: #131916;
+  --color-panel-elevated: #1a221d;
+  --color-hairline: #2e3830;
+  --color-hairline-strong: #404d42;
+  --color-ink: #d4dad1;
+  --color-ink-muted: #8b9689;
+  --color-ink-dim: #5f6a5e;
+  --color-amber: #d98a2b;
+  --color-amber-bright: #eba346;
+  --color-nato-blue: #4b89b8;
+  --color-opfor-red: #b8443c;
+  --color-insurgent: #bfa04c;
+  --color-olive-ok: #6f8f54;
+}
+
+:root {
+  color-scheme: dark;
+  background-color: #0c1211;
+  color: #d4dad1;
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: #0c1211;
+}
+
+.font-display {
+  font-family: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+
+.font-mono {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle tactical scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e1412;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e3830;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #404d42;
+}
+
+/* Sharp range slider for 2014-2026 timeline */
+input[type="range"].timeline-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].timeline-scrubber::-webkit-slider-runnable-track {
+  height: 2px;
+  background: #3a463c;
+}
+
+input[type="range"].timeline-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 18px;
+  background: #d98a2b;
+  border: 1px solid #0c1211;
+  margin-top: -8px;
+  cursor: pointer;
+}
+
+input[type="range"].timeline-scrubber::-moz-range-track {
+  height: 2px;
+  background: #3a463c;
+}
+
+input[type="range"].timeline-scrubber::-moz-range-thumb {
+  width: 12px;
+  height: 18px;
+  background: #d98a2b;
+  border: 1px solid #0c1211;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

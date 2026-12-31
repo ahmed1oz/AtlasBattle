@@ -1,0 +1,6 @@
+{
+  "name": "Frontline Atlas",
+  "description": "A 2014-2026 geopolitical war and hex-tactical strategy simulator with 30 playable nations and armed groups, real-world military inventories, NATO unit counters, diplomacy, economy, and sanctions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
