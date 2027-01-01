@@ -1702,23 +1702,23 @@ export const WarRoomCanvas: React.FC<WarRoomCanvasProps> = ({
         const hrs = (((st.simTimeHours ?? 10) % 24) + 24) % 24;
         if (hrs < 5.5 || hrs >= 19.5) {
           ctx.fillStyle = 'rgba(12, 22, 42, 0.28)';
-          ctx.fillRect(0, 0, cw, ch);
+          ctx.fillRect(0, 0, width, height);
         } else if (hrs < 7.5 || hrs >= 17.5) {
           ctx.fillStyle = 'rgba(140, 82, 34, 0.10)';
-          ctx.fillRect(0, 0, cw, ch);
+          ctx.fillRect(0, 0, width, height);
         }
         if (st.weather === 'dust_fog') {
           ctx.fillStyle = 'rgba(168, 134, 88, 0.11)';
-          ctx.fillRect(0, 0, cw, ch);
+          ctx.fillRect(0, 0, width, height);
         } else if (st.weather === 'rain_mud') {
           ctx.fillStyle = 'rgba(64, 84, 102, 0.10)';
-          ctx.fillRect(0, 0, cw, ch);
+          ctx.fillRect(0, 0, width, height);
           ctx.strokeStyle = 'rgba(185, 208, 228, 0.18)';
           ctx.lineWidth = 1;
           const rainOff = (now * 0.45) % 48;
           ctx.beginPath();
-          for (let rx = -48; rx < cw + 48; rx += 64) {
-            for (let ry = -48; ry < ch + 48; ry += 72) {
+          for (let rx = -48; rx < width + 48; rx += 64) {
+            for (let ry = -48; ry < height + 48; ry += 72) {
               const x0 = rx + ((ry * 0.3 + rainOff) % 64);
               const y0 = ry + rainOff;
               ctx.moveTo(x0, y0);

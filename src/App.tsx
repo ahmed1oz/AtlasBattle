@@ -60,6 +60,7 @@ import {
   seedInitialTactics,
 } from './game/continuousEngine';
 import { executeTacticalOperation } from './game/tacticsEngine';
+import { cloneState } from './game/clone';
 import { tacticalAudio } from './game/audio';
 import { preloadGameAssets } from './game/assets';
 import { AllyRequestId, sendAllyRequest } from './game/allyComms';
@@ -259,13 +260,7 @@ export default function App() {
             return { ...prev, selectedUnitId: clickedUnit.id };
           }
 
-          const clone: GameState = {
-            ...prev,
-            hexes: Object.fromEntries(Object.entries(prev.hexes).map(([k, v]) => [k, { ...v }])),
-            units: prev.units.map((u) => ({ ...u })),
-            factions: { ...prev.factions },
-            logs: [...prev.logs],
-          };
+          const clone: GameState = cloneState(prev);
           const res = moveUnitFree(clone, selUnit.id, lon, lat);
           if (res.ok) {
             if (res.fx) effectsRef.current = [...effectsRef.current, res.fx];
@@ -295,14 +290,7 @@ export default function App() {
   const handleExecuteOp = useCallback(
     (opId: OperationId, theaterId: TheaterId) => {
       setGameState((prev) => {
-        const clone: GameState = {
-          ...prev,
-          units: prev.units.map((u) => ({ ...u })),
-          factions: Object.fromEntries(
-            Object.entries(prev.factions).map(([k, v]) => [k, { ...v, sanctionedBy: [...v.sanctionedBy], equipmentStockpile: { ...v.equipmentStockpile } }])
-          ) as Record<FactionId, GameState['factions'][FactionId]>,
-          logs: [...prev.logs],
-        };
+        const clone: GameState = cloneState(prev);
         const res = executeTacticalOperation(clone, opId, theaterId);
         if (!res.ok) {
           if (res.error) showToast(res.error);
@@ -325,17 +313,7 @@ export default function App() {
     (allyId: string, reqId: AllyRequestId, theaterId: TheaterId) => {
       tacticalAudio.playRadioSquelch();
       setGameState((prev) => {
-        const clone: GameState = {
-          ...prev,
-          units: prev.units.map((u) => ({ ...u })),
-          factions: Object.fromEntries(
-            Object.entries(prev.factions).map(([k, v]) => [
-              k,
-              { ...v, sanctionedBy: [...v.sanctionedBy], equipmentStockpile: { ...v.equipmentStockpile } },
-            ])
-          ) as Record<FactionId, GameState['factions'][FactionId]>,
-          logs: [...prev.logs],
-        };
+        const clone: GameState = cloneState(prev);
         const res = sendAllyRequest(clone, allyId as FactionId, reqId, theaterId);
         if (res.fx.length > 0) {
           effectsRef.current = [...effectsRef.current, ...res.fx];
@@ -364,13 +342,7 @@ export default function App() {
     const defenderId = eng.initiatedBy === 'enemy' ? eng.playerUnitIds[0] : eng.enemyUnitIds[0];
     if (!attackerId || !defenderId) return;
     setGameState((prev) => {
-      const clone: GameState = {
-        ...prev,
-        hexes: { ...prev.hexes },
-        units: prev.units.map((u) => ({ ...u })),
-        factions: { ...prev.factions },
-        logs: [...prev.logs],
-      };
+      const clone: GameState = cloneState(prev);
       const att = clone.units.find((u) => u.id === attackerId);
       const res = attackUnitFree(clone, attackerId, defenderId);
       if (res.ok) {
@@ -477,19 +449,7 @@ export default function App() {
     if (screen !== 'PLAYING') return;
     tacticalAudio.playTurnAdvance();
     setGameState((prev) => {
-      const clone: GameState = {
-        ...prev,
-        hexes: Object.fromEntries(Object.entries(prev.hexes).map(([k, v]) => [k, { ...v }])),
-        units: prev.units.map((u) => ({ ...u })),
-        factions: Object.fromEntries(
-          Object.entries(prev.factions).map(([k, v]) => [
-            k,
-            { ...v, sanctionedBy: [...v.sanctionedBy], equipmentStockpile: { ...v.equipmentStockpile } },
-          ])
-        ) as Record<FactionId, GameState['factions'][FactionId]>,
-        chokepoints: prev.chokepoints.map((c) => ({ ...c })),
-        logs: [...prev.logs],
-      };
+      const clone: GameState = cloneState(prev);
       const { state: next, fx, incomingEngagement } = advanceTurnContinuous(clone);
       if (fx.length > 0) {
         effectsRef.current = [...effectsRef.current, ...fx.slice(0, 14)];
@@ -538,7 +498,7 @@ export default function App() {
   const handleFortify = useCallback(() => {
     setGameState((prev) => {
       if (!prev.selectedUnitId) return prev;
-      const clone: GameState = { ...prev, hexes: { ...prev.hexes }, units: prev.units.map((u) => ({ ...u })), factions: { ...prev.factions } };
+      const clone: GameState = cloneState(prev);
       const res = fortifyUnitHex(clone, prev.selectedUnitId);
       if (res.ok) {
         tacticalAudio.playClick();
@@ -551,7 +511,7 @@ export default function App() {
   const handleReinforce = useCallback(() => {
     setGameState((prev) => {
       if (!prev.selectedUnitId) return prev;
-      const clone: GameState = { ...prev, units: prev.units.map((u) => ({ ...u })), factions: { ...prev.factions } };
+      const clone: GameState = cloneState(prev);
       const res = resupplyReinforceUnit(clone, prev.selectedUnitId);
       if (res.ok) {
         tacticalAudio.playClick();
@@ -566,7 +526,7 @@ export default function App() {
   const handleProcure = useCallback(
     (weaponId: string, theaterId: TheaterId) => {
       setGameState((prev) => {
-        const clone: GameState = { ...prev, hexes: { ...prev.hexes }, units: prev.units.map((u) => ({ ...u })), factions: { ...prev.factions }, logs: [...prev.logs] };
+        const clone: GameState = cloneState(prev);
         const res = procureWeaponUnit(clone, prev.playerFactionId, weaponId, theaterId);
         if (res.ok) {
           tacticalAudio.playMove();
@@ -602,14 +562,7 @@ export default function App() {
       action: 'declare_war' | 'ceasefire' | 'alliance' | 'send_aid' | 'fund_proxy' | 'impose_sanctions' | 'lift_sanctions'
     ) => {
       setGameState((prev) => {
-        const clone: GameState = {
-          ...prev,
-          relations: { ...prev.relations },
-          factions: Object.fromEntries(
-            Object.entries(prev.factions).map(([k, v]) => [k, { ...v, sanctionedBy: [...v.sanctionedBy] }])
-          ) as Record<FactionId, GameState['factions'][FactionId]>,
-          logs: [...prev.logs],
-        };
+        const clone: GameState = cloneState(prev);
         const res = performDiplomacyAction(clone, prev.playerFactionId, targetId, action);
         if (res.ok) {
           tacticalAudio.playAlert();
@@ -626,7 +579,7 @@ export default function App() {
   const handleToggleChokepoint = useCallback(
     (cpId: string) => {
       setGameState((prev) => {
-        const clone: GameState = { ...prev, chokepoints: prev.chokepoints.map((c) => ({ ...c })), logs: [...prev.logs] };
+        const clone: GameState = cloneState(prev);
         const res = toggleChokepoint(clone, cpId);
         if (res.ok) {
           tacticalAudio.playAlert();

@@ -8,6 +8,7 @@ import {
   AllyRequestId,
   estimateAllyChance,
   getAllyCandidates,
+  getAllyCooldown,
 } from '../game/allyComms';
 
 interface AllyCommsDrawerProps {
@@ -127,6 +128,7 @@ export const AllyCommsDrawer: React.FC<AllyCommsDrawerProps> = ({
               <div className="space-y-2.5">
                 {ALLY_REQUESTS.map((req) => {
                   const est = estimateAllyChance(gameState, activeAlly.id, req.id);
+                  const cd = getAllyCooldown(gameState, activeAlly.id, req.id);
                   const chanceColor =
                     est.chance >= 68
                       ? 'text-[#87D194]'
@@ -164,11 +166,12 @@ export const AllyCommsDrawer: React.FC<AllyCommsDrawerProps> = ({
 
                       <button
                         type="button"
+                        disabled={cd > 0}
                         onClick={() => onSendRequest(activeAlly.id, req.id, tid)}
-                        className="mt-2.5 w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold bg-[#223428] border border-[#446B50] text-[#D7F0DC] hover:bg-[#2C4434] hover:border-[#87D194] transition-colors cursor-pointer"
+                        className="mt-2.5 w-full flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold bg-[#223428] border border-[#446B50] text-[#D7F0DC] hover:bg-[#2C4434] hover:border-[#87D194] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        Transmit Request to {activeAlly.shortName}
+                        {cd > 0 ? `Available in ${cd} turn${cd === 1 ? '' : 's'}` : `Transmit Request to ${activeAlly.shortName} · −4 goodwill`}
                       </button>
                     </div>
                   );

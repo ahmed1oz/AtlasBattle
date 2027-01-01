@@ -486,6 +486,42 @@ export interface EspionageReport {
   summary: string;
 }
 
+/** Telegraphed enemy plan for the coming turn (Into-the-Breach style). Only intents of player-visible units are shown. */
+export interface AiIntent {
+  unitId: string;
+  factionId: FactionId;
+  theaterId: TheaterId;
+  kind: 'move' | 'attack' | 'strike' | 'capture' | 'retreat';
+  fromLon: number;
+  fromLat: number;
+  toLon: number;
+  toLat: number;
+  targetUnitId?: string;
+  targetLabel?: string;
+}
+
+/** Enemy strategic operation counting down (XCOM Dark-Event style). */
+export interface PendingThreat {
+  id: string;
+  factionId: FactionId;
+  theaterId: TheaterId;
+  name: string;
+  description: string;
+  turnsLeft: number;
+  counterCost: number; // $M to preempt
+  effect: 'offensive' | 'strike_wave' | 'cyber' | 'blockade' | 'sabotage' | 'propaganda';
+  targetLabel?: string;
+}
+
+export interface TheaterObjective {
+  theaterId: TheaterId;
+  label: string;
+  lon: number;
+  lat: number;
+  vp: number;
+  controller: FactionId | null;
+}
+
 export interface GameState {
   version: number;
   saveSlotName?: string;
@@ -526,6 +562,32 @@ export interface GameState {
   officers?: Officer[];
   guanxiEdges?: GuanxiEdge[];
   espionageReports?: EspionageReport[];
+  // Overhaul fields
+  aiIntents?: AiIntent[];
+  pendingThreats?: PendingThreat[];
+  warSupport?: Record<string, number>; // factionId -> 0..100 national will to fight
+  holdTurns?: number; // consecutive turns player held victory threshold
+  maxTurns?: number;
+  allyCooldowns?: Record<string, number>; // `${allyId}:${reqId}` -> turn available again
+  turnStats?: { ownLost: number; enemyLost: number; captured: number; lost: number; ownDamage: number; enemyDamage: number };
+  pendingEvents?: CampaignEvent[];
+  fallenOfficers?: { name: string; rank: string; factionId: FactionId; turn: number; battlesWon: number; portraitUrl: string }[];
+}
+
+export interface CampaignEventChoice {
+  id: string;
+  label: string;
+  detail: string; // visible consequences
+}
+
+export interface CampaignEvent {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  portraitUrl?: string;
+  officerId?: string;
+  choices: CampaignEventChoice[];
 }
 
 export interface SaveSlotMeta {

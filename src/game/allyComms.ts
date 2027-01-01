@@ -9,7 +9,7 @@ import {
 } from './types';
 import { FACTIONS, FACTION_LIST } from './factions';
 import { THEATERS } from './theaters';
-import { formatDateLabel } from './scenarios';
+import { formatDateLabel, pairKey } from './scenarios';
 import { areAtWar, getRelation, recomputeSupply } from './engine';
 import { rollLuckyCheck } from './tacticsEngine';
 
@@ -125,6 +125,20 @@ export function estimateAllyChance(
   return { chance: Math.max(10, Math.min(95, chance)), factors };
 }
 
+const ALLY_COOLDOWN: Record<AllyRequestId, number> = {
+  air_strike: 3,
+  resupply_drop: 2,
+  cash_aid: 4,
+  reinforcements: 5,
+  joint_push: 3,
+};
+
+/** Turns remaining before this ally will entertain the same request again (0 = available). */
+export function getAllyCooldown(state: GameState, allyId: FactionId, reqId: AllyRequestId): number {
+  const until = state.allyCooldowns?.[`${allyId}:${reqId}`] ?? 0;
+  return Math.max(0, until - state.turn);
+}
+
 export function sendAllyRequest(
   state: GameState,
   allyId: FactionId,
@@ -137,6 +151,11 @@ export function sendAllyRequest(
   const th = THEATERS[theaterId];
   const { chance, factors } = estimateAllyChance(state, allyId, reqId);
   const { roll, tier, tierLabel } = rollLuckyCheck(chance);
+  // Every ask spends goodwill and locks the request for a few turns (no more free airstrike spam)
+  state.allyCooldowns = { ...(state.allyCooldowns ?? {}), [`${allyId}:${reqId}`]: state.turn + (ALLY_COOLDOWN[reqId] ?? 3) };
+  const relKey = pairKey(state.playerFactionId, allyId);
+  const rel0 = state.relations[relKey];
+  if (rel0) state.relations[relKey] = { ...rel0, score: Math.max(-100, rel0.score - 4) };
   const accepted = tier === 'critical_success' || tier === 'success';
   const now = performance.now();
   const fx: VisualEffect[] = [];
