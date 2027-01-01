@@ -15,7 +15,7 @@ import {
 import { FACTIONS, FACTION_LIST } from './factions';
 import { WEAPONS, WEAPON_LIST } from './weapons';
 import { HEX_DIRS, hexDistance, hexId } from './theaters';
-import { formatDateLabel, pairKey } from './scenarios';
+import { createInitialGameState, formatDateLabel, pairKey } from './scenarios';
 
 export const TERRAIN_DEFENSE_BONUS: Record<TerrainType, number> = {
   plains: 0,
@@ -1051,11 +1051,25 @@ export function saveGameToSlot(state: GameState, slotId: string, customName?: st
       turn: state.turn,
       updatedAt: Date.now(),
     };
-    const serialized = JSON.stringify({ ...state, saveSlotName: meta.name });
+    // Lean save: hexes are regenerated from the scenario on load; only dynamic fields are stored.
+    const hexDelta: Record<string, [string | null, number, number]> = {};
+    for (const k in state.hexes) {
+      const h = state.hexes[k];
+      hexDelta[k] = [h.controller, h.fortification, h.integrity];
+    }
+    const serialized = JSON.stringify({
+      ...state,
+      hexes: {},
+      hexDelta,
+      logs: state.logs.slice(0, 80),
+      saveSlotName: meta.name,
+    });
     localStorage.setItem(SAVE_PREFIX + slotId, serialized);
     const existing = listSaveSlots().filter((s) => s.slotId !== slotId);
     existing.unshift(meta);
-    localStorage.setItem(SAVE_INDEX_KEY, JSON.stringify(existing.slice(0, 8)));
+    const kept = existing.slice(0, 8);
+    for (const dropped of existing.slice(8)) localStorage.removeItem(SAVE_PREFIX + dropped.slotId);
+    localStorage.setItem(SAVE_INDEX_KEY, JSON.stringify(kept));
     return meta;
   } catch {
     return null;
@@ -1066,7 +1080,20 @@ export function loadGameFromSlot(slotId: string): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_PREFIX + slotId);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as GameState;
+    const parsed = JSON.parse(raw) as GameState & { hexDelta?: Record<string, [string | null, number, number]> };
+    if (parsed.hexDelta) {
+      const base = createInitialGameState(parsed.startYear, parsed.playerFactionId, parsed.cadence, parsed.difficulty);
+      parsed.hexes = base.hexes;
+      for (const k in parsed.hexDelta) {
+        const h = parsed.hexes[k];
+        if (!h) continue;
+        const [c, f, i] = parsed.hexDelta[k];
+        h.controller = c as FactionId | null;
+        h.fortification = f;
+        h.integrity = i;
+      }
+      delete parsed.hexDelta;
+    }
     recomputeSupply(parsed);
     return parsed;
   } catch {

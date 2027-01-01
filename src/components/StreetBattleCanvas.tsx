@@ -542,7 +542,7 @@ export const StreetBattleCanvas: React.FC<StreetBattleCanvasProps> = ({ initialB
         return;
       }
       if (supportModeRef.current !== 'none') {
-        const ok = callBattleSupport(b, supportModeRef.current, wx, wy);
+        const ok = callBattleSupport(b, supportModeRef.current as Parameters<typeof callBattleSupport>[1], wx, wy);
         if (ok) setMode('none');
         return;
       }

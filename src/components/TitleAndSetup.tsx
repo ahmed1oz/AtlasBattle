@@ -127,12 +127,12 @@ interface CampaignSetupProps {
   year: number;
   selectedFactionId: FactionId;
   cadence: TurnCadence;
-  hudPreset: HudPreset;
+  hudPreset?: HudPreset;
   difficulty: 'standard' | 'hard' | 'realism';
   onYearChange: (year: number) => void;
   onFactionChange: (fid: FactionId) => void;
   onCadenceChange: (c: TurnCadence) => void;
-  onHudPresetChange: (h: HudPreset) => void;
+  onHudPresetChange?: (h: HudPreset) => void;
   onDifficultyChange: (d: 'standard' | 'hard' | 'realism') => void;
   onFocusTheater: (theaterId: string) => void;
   onStart: () => void;
@@ -441,28 +441,6 @@ export const CampaignSetup: React.FC<CampaignSetupProps> = ({
                       }`}
                     >
                       {c.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-[#8B9689] font-mono text-[10px]">HUD</span>
-                <div className="flex bg-[#0C1211] border border-[#2E3830]">
-                  {([
-                    { id: 'war_room_dock', label: 'Dock' },
-                    { id: 'total_war_deck', label: 'Total War' },
-                    { id: 'tactical_tablet', label: 'Tablet' },
-                  ] as Array<{ id: HudPreset; label: string }>).map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => onHudPresetChange(h.id)}
-                      className={`px-2.5 py-1 text-xs whitespace-nowrap cursor-pointer ${
-                        hudPreset === h.id ? 'bg-[#263028] text-[#EBA346]' : 'text-[#8B9689] hover:text-white'
-                      }`}
-                    >
-                      {h.label}
                     </button>
                   ))}
                 </div>
